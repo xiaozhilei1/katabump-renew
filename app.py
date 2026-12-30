@@ -163,7 +163,7 @@ _ALTCHA_SOLVED_JS = """
 def js_fill_input(sb, selector: str, text: str):
     # 使用 SeleniumBase 原生键盘输入，确保前端框架收到真实事件
     sb.clear(selector)
-    sb.type(selector, text, interval=0.03)
+    sb.type(selector, text)
 def _activate_window():
     for cls in ["chrome", "chromium", "Chromium", "Chrome", "google-chrome"]:
         try:
