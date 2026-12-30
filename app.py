@@ -316,7 +316,7 @@ def _goto_server_detail(sb) -> bool:
     # 检查页面顶部是否已有"还无法续期"全局提示
     alert_text = _read_alert(sb)
     if alert_text and "can't renew" in alert_text.lower():
-        print(f"ℹ️  页面顶部提示: {alert_text}")
+        print("⏳ 未到续期时间")
         send_tg_message("ℹ️", "⚠️ 未到续期时间")
         return False
 
@@ -349,26 +349,7 @@ def _goto_server_detail(sb) -> bool:
         except Exception:
             pass
 
-    if see_link is None:
-        # 打印调试信息帮助排查
-        cur_url = sb.get_current_url()
-        title = sb.get_title() or ""
-        print(f"❌ 未找到 'See' 链接")
-        print(f"当前 URL: {cur_url}")
-        print(f"页面标题: {title}")
-        try:
-            links = sb.find_elements("a")
-            print(f"     页面共 {len(links)} 个链接:")
-            for a in links[:20]:
-                href = a.get_attribute("href") or ""
-                txt  = (a.text or "").strip()[:30]
-                if href:
-                    print(f"       - [{txt}] -> {href}")
-        except Exception:
-            pass
-        sb.save_screenshot("servers_page_fail.png")
-        return False
-
+    if see_link is None:\n        print("❌ 续期失败[未找到服务器入口]")\n        sb.save_screenshot("servers_page_fail.png")\n        return False\n
     print("🖱️  点击 'See' 进入服务器详情页...")
     see_link.click()
     time.sleep(5)
