@@ -161,22 +161,9 @@ _ALTCHA_SOLVED_JS = """
 
 #  底层输入工具
 def js_fill_input(sb, selector: str, text: str):
-    safe_text = text.replace('\\', '\\\\').replace('"', '\\"')
-    sb.execute_script(f"""
-    (function(){{
-        var el = document.querySelector('{selector}');
-        if (!el) return;
-        var nativeInputValueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
-        if (nativeInputValueSetter) {{
-            nativeInputValueSetter.call(el, "{safe_text}");
-        }} else {{
-            el.value = "{safe_text}";
-        }}
-        el.dispatchEvent(new Event('input', {{ bubbles: true }}));
-        el.dispatchEvent(new Event('change', {{ bubbles: true }}));
-    }})()
-    """)
-
+    # 使用 SeleniumBase 原生键盘输入，确保前端框架收到真实事件
+    sb.clear(selector)
+    sb.type(selector, text, interval=0.03)
 def _activate_window():
     for cls in ["chrome", "chromium", "Chromium", "Chrome", "google-chrome"]:
         try:
@@ -202,47 +189,10 @@ def _activate_window():
 #     except Exception:
 #         os.system(f"xdotool mousemove {x} {y} click 1 2>/dev/null")
 
-#  人机验证处理（使用 SeleniumBase 内置 uc_gui_click_captcha）
+#  人机验证处理：检测到验证时停止，交由人工完成
 def handle_turnstile(sb) -> bool:
-    print("🔍 处理 Cloudflare Turnstile 验证...")
-    time.sleep(2)
-
-    # 检查是否已静默通过
-    if sb.execute_script(_SOLVED_JS):
-        print("✅ 已静默通过")
-        return True
-
-    # 尝试展开 Turnstile（防止被父容器 overflow:hidden 裁剪）
-    for _ in range(3):
-        try: sb.execute_script(_EXPAND_JS)
-        except Exception: pass
-        time.sleep(0.5)
-
-    # 使用 SeleniumBase 内置 uc_gui_click_captcha 处理 Turnstile
-    # 该方法自动完成：检测验证码类型 → 定位 iframe → 计算坐标 → PyAutoGUI 平滑点击
-    for attempt in range(6):
-        if sb.execute_script(_SOLVED_JS):
-            print(f"✅ Turnstile 通过（第 {attempt} 次尝试）")
-            return True
-
-        print(f"🖱️ 第 {attempt + 1} 次调用 uc_gui_click_captcha...")
-        try:
-            sb.uc_gui_click_captcha()
-        except Exception as e:
-            print(f"⚠️ uc_gui_click_captcha 调用异常: {e}")
-
-        # 等待验证结果（最多 8 秒）
-        for _ in range(16):
-            time.sleep(0.5)
-            if sb.execute_script(_SOLVED_JS):
-                print(f"✅ Turnstile 通过（第 {attempt + 1} 次尝试）")
-                return True
-
-        print(f"⚠️ 第 {attempt + 1} 次未通过，重试...")
-
-    print("  ❌ Turnstile 6 次均失败")
+    print("❌ 检测到人机验证，需要人工完成，自动流程停止")
     return False
-
 #  账户登录
 def login(sb) -> bool:
     print(f"🌐 打开登录页面: {BASE_URL}/auth/login")
@@ -313,25 +263,38 @@ def login(sb) -> bool:
     else:
         print("ℹ️ 未检测到 Turnstile")
 
-    print("🖱️ 敲击回车提交表单...")
-    sb.press_keys('input[name="password"]', '\n')
+    print("🖱️ 点击登录表单提交按钮...")
+    try:
+        submit = sb.find_element('button[type="submit"], input[type="submit"]', timeout=10)
+        submit.click()
+    except Exception:
+        print("❌ 登录失败[提交控件缺失]")
+        return False
 
-    print("⏳ 等待登录跳转...")
-    for _ in range(12):
+    print("⏳ 等待登录结果...")
+    for _ in range(20):
         time.sleep(1)
         cur_url = sb.get_current_url().split('?')[0].lower()
-        page_title = sb.get_title() or ""
-        if cur_url.startswith(f"{BASE_URL}/dashboard") or "Dashboard | KataBump" in page_title.lower():
-            break
+        page_title = (sb.get_title() or "").lower()
+        if cur_url.startswith(f"{BASE_URL}/dashboard") or "dashboard | katabump" in page_title:
+            print("✅ 登录成功")
+            return True
 
-    cur_url = sb.get_current_url().split('?')[0].lower()
-    page_title = sb.get_title() or ""
-    if cur_url.startswith(f"{BASE_URL}/dashboard") or "Dashboard | KataBump" in page_title.lower():
-        print(f"✅ 登录成功！(URL: {sb.get_current_url()}, Title: {page_title})")
-        return True
-        
-    print(f"❌ 登录失败，页面未跳转到账户页。(URL: {sb.get_current_url()}, Title: {page_title})")
-    sb.save_screenshot("login_failed.png")
+    try:
+        page_text = (sb.get_text("body") or "").lower()
+    except Exception:
+        page_text = ""
+    if any(k in page_text for k in ("incorrect password", "invalid credentials", "no account", "wrong password")):
+        category = "凭据被拒绝"
+    elif any(k in page_text for k in ("too many", "rate limit", "try again later")):
+        category = "请求受限"
+    elif any(k in page_text for k in ("captcha", "turnstile", "verification")):
+        category = "需要人工验证"
+    elif any(k in page_text for k in ("server error", "internal error", "temporarily unavailable")):
+        category = "服务端错误"
+    else:
+        category = "未跳转"
+    print(f"❌ 登录失败[{category}]")
     return False
 
 # ===== 自动续期流程 =====
@@ -354,7 +317,7 @@ def _goto_server_detail(sb) -> bool:
     alert_text = _read_alert(sb)
     if alert_text and "can't renew" in alert_text.lower():
         print(f"ℹ️  页面顶部提示: {alert_text}")
-        send_tg_message("ℹ️", "⚠️ 未到续期时间", alert_text)
+        send_tg_message("ℹ️", "⚠️ 未到续期时间")
         return False
 
     # 多种选择器尝试查找 See 链接
@@ -565,45 +528,40 @@ def _submit_renew(sb):
 
 
 def _check_renew_result(sb):
-    """读取页面 alert 提示，判断续期结果并推送 TG 通知"""
+    """分类续期结果，不输出页面原文"""
     print("\n📋 检查续期结果...")
     alert_text = _read_alert(sb)
     if not alert_text:
         time.sleep(3)
         alert_text = _read_alert(sb)
-
-    if alert_text:
-        print(f"📩 页面提示: {alert_text}")
-        low = alert_text.lower()
-        if "can't renew" in low or "unable" in low:
-            send_tg_message("⏳", "未到续期时间", alert_text)
-        elif any(kw in low for kw in ( "renewed", "success", "extended")):
-            send_tg_message("✅", "续期成功", alert_text)
-        else:
-            send_tg_message("ℹ️", "续期操作已执行", alert_text)
-    else:
-        print("ℹ️ 未检测到明确的提示框，可能续期操作未生效")
-        send_tg_message("ℹ️", "续期操作已执行", "未检测到明确提示")
+    low = (alert_text or "").lower()
+    if any(k in low for k in ("can't renew", "unable", "not yet", "too early")):
+        print("⏳ 未到续期时间")
+        send_tg_message("⏳", "未到续期时间")
+        return "not_due"
+    if any(k in low for k in ("renewed", "success", "extended")):
+        print("✅ 续期成功")
+        send_tg_message("✅", "续期成功")
+        return "success"
+    print("❌ 续期失败[无明确成功提示]")
+    send_tg_message("❌", "续期失败")
+    return "failed"
 
 
 def renew_server(sb):
-    """登录成功后调用：自动进入详情页 -> Renew -> ALTCHA -> 提交"""
+    """登录成功后调用：自动进入详情页 -> Renew -> 结果分类"""
     print("\n" + "#" * 25)
     print("  开始自动续期流程")
     print("#" * 25)
-
-    if not _goto_server_detail(sb):
-        return
-
+    detail = _goto_server_detail(sb)
+    if detail == "not_due":
+        return "not_due"
+    if detail is not True:
+        return "failed"
     if not _open_renew_modal(sb):
-        return
-
-    # altcha_ok = _solve_altcha(sb)
-    # if not altcha_ok:
-    #     print("⚠️ ALTCHA 验证未通过，仍尝试提交 Renew...")
-
+        return "failed"
     _submit_renew(sb)
-    _check_renew_result(sb)
+    return _check_renew_result(sb)
 
 
 #  脚本执行入口 (可选代理)
@@ -632,10 +590,13 @@ def main():
             pass
 
         if login(sb):
-            renew_server(sb)   # 登录成功后自动续期
+            result = renew_server(sb)
+            if result == "failed":
+                raise SystemExit(1)
         else:
             print("\n❌ 登录失败，终止后续续期操作。")
-            send_tg_message("❌", "登录失败", "未知")
+            send_tg_message("❌", "登录失败")
+            raise SystemExit(1)
 
 if __name__ == "__main__":
     main()
