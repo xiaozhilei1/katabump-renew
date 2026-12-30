@@ -28,10 +28,10 @@ jobs:
 
       - name: Run renewal script
         env:
-          KATABUMP_EMAIL: \${{ secrets.KATABUMP_EMAIL }}
-          KATABUMP_PASSWORD: \${{ secrets.KATABUMP_PASSWORD }}
-          TG_BOT_TOKEN: \${{ secrets.TG_BOT_TOKEN }}
-          TG_CHAT_ID: \${{ secrets.TG_CHAT_ID }}
+          KATABUMP_EMAIL: ${{ secrets.KATABUMP_EMAIL }}
+          KATABUMP_PASSWORD: ${{ secrets.KATABUMP_PASSWORD }}
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
           PYTHONUTF8: '1'
           PYTHONIOENCODING: 'utf-8'
         run: |

@@ -308,7 +308,7 @@ def _read_alert(sb):
         return ""
 
 
-def _goto_server_detail(sb) -> bool:
+def _goto_server_detail(sb):
     """在 Dashboard 首页查找并点击 See 进入服务器详情页"""
     print("\n🖥️  正在进入服务器续期页...")
     time.sleep(5)
@@ -317,8 +317,8 @@ def _goto_server_detail(sb) -> bool:
     alert_text = _read_alert(sb)
     if alert_text and "can't renew" in alert_text.lower():
         print("⏳ 未到续期时间")
-        send_tg_message("ℹ️", "⚠️ 未到续期时间")
-        return False
+        send_tg_message("⏳", "未到续期时间")
+        return "not_due"
 
     # 多种选择器尝试查找 See 链接
     selectors = [
@@ -501,7 +501,7 @@ def _submit_renew(sb):
     except Exception:
         sb.execute_script("""
             (function(){
-                var m = document.querySelector('button.btn.btn-primary');
+                var m = document.querySelector('div.modal.show');
                 if (!m) return;
                 var bs = m.querySelectorAll('button');
                 for (var i = 0; i < bs.length; i++)
@@ -553,6 +553,10 @@ def main():
     print("#" * 25)
     print("   katabump 自动登录续期")
     print("#" * 25)
+
+    if not EMAIL or not PASSWORD:
+        print("❌ 未配置 KATABUMP_EMAIL 或 KATABUMP_PASSWORD，终止执行。")
+        raise SystemExit(1)
 
     IS_PROXY = os.environ.get("IS_PROXY", "false").lower() == "true"
     proxy_str = os.environ.get("PROXY_SERVER", "").strip() or "http://127.0.0.1:1081"
