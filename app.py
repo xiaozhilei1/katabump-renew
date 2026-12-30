@@ -349,7 +349,10 @@ def _goto_server_detail(sb) -> bool:
         except Exception:
             pass
 
-    if see_link is None:\n        print("❌ 续期失败[未找到服务器入口]")\n        sb.save_screenshot("servers_page_fail.png")\n        return False\n
+    if see_link is None:
+        print("❌ 续期失败[未找到服务器入口]")
+        sb.save_screenshot("servers_page_fail.png")
+        return False
     print("🖱️  点击 'See' 进入服务器详情页...")
     see_link.click()
     time.sleep(5)
