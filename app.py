@@ -567,11 +567,7 @@ def main():
     print("🚀 启动浏览器...")
     with SB(**sb_kwargs) as sb:
         # print("✅ 浏览器已启动")
-        try:
-            sb.open("https://api.ip.sb/ip")
-            print(f"📍  当前出口IP: {sb.get_text('body')}")
-        except Exception:
-            pass
+        pass
 
         if login(sb):
             result = renew_server(sb)
